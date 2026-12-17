@@ -1,0 +1,329 @@
+#!/usr/bin/env bash
+
+physical_cores() {
+    awk -F: '
+        function save() {
+            if (core != "") seen[socket ":" core] = 1
+            socket = "0"; core = ""
+        }
+        BEGIN { socket = "0" }
+        /^physical id/ { socket = $2; gsub(/[ \t]/, "", socket) }
+        /^core id/ { core = $2; gsub(/[ \t]/, "", core) }
+        /^$/ { save() }
+        END {
+            save()
+            for (pair in seen) count++
+            print count ? count : 1
+        }
+    ' "${1:-/proc/cpuinfo}"
+}
+
+load_config() {
+    LANGUAGE=es
+    MODEL="$HOME/.cache/voice-dictation/models/ggml-large-v3-turbo-q5_0.bin"
+    THREADS=$(physical_cores) || return
+    SUBMIT=false
+    TYPE_DELAY_MS=10
+    MIN_DURATION_MS=300
+    NOTIFY=true
+    config_file="$HOME/.config/voice-dictation/config"
+    if [[ -e $config_file ]]; then
+        source "$config_file" || return
+    fi
+}
+
+prepare_runtime() {
+    umask 077
+    if [[ -z ${XDG_RUNTIME_DIR:-} ]]; then
+        printf '%s\n' 'XDG_RUNTIME_DIR is not set' >&2
+        return 1
+    fi
+    runtime="$XDG_RUNTIME_DIR/voice-dictation"
+    log_file="$HOME/.local/state/voice-dictation/dictate.log"
+    mkdir -p "$runtime" "${log_file%/*}" || return
+    touch "$log_file"
+}
+
+log_error() {
+    printf '%s %s\n' "$(date -Iseconds)" "$*" >> "$log_file"
+    printf '%s\n' "$*" >&2
+}
+
+now_ms() {
+    date +%s%3N
+}
+
+notify() {
+    if [[ $NOTIFY == true ]] && command -v notify-send >/dev/null 2>&1; then
+        notify-send "$1" 2>> "$log_file" || log_error 'notify-send failed'
+    fi
+    return 0
+}
+
+valid_config() {
+    [[ $SUBMIT == true || $SUBMIT == false ]] &&
+        [[ $NOTIFY == true || $NOTIFY == false ]] &&
+        [[ $THREADS =~ ^[0-9]+$ && $THREADS =~ [1-9] ]] &&
+        [[ $TYPE_DELAY_MS =~ ^[0-9]+$ ]] &&
+        [[ $MIN_DURATION_MS =~ ^[0-9]+$ ]] &&
+        [[ -n $LANGUAGE ]]
+}
+
+process_identity() {
+    local stat
+    [[ $1 =~ ^[1-9][0-9]*$ ]] || return 1
+    IFS= read -r stat < "/proc/$1/stat" 2>/dev/null || return 1
+    # The command name may contain spaces or parentheses; fields follow its last ")".
+    stat=${stat##*) }
+    local -a fields
+    read -r -a fields <<< "$stat"
+    printf '%s\n' "${fields[19]}"
+}
+
+recording_active() {
+    [[ -d $runtime/recording && ! -f $runtime/finished ]]
+}
+
+launch_recorder() {
+    local recorder_pid identity result
+    pw-record --rate=16000 --channels=1 --format=s16 "$runtime/take.wav" \
+        2>> "$log_file" &
+    recorder_pid=$!
+    if identity=$(process_identity "$recorder_pid"); then
+        printf '%s\n' "$identity" > "$runtime/identity"
+        printf '%s\n' "$recorder_pid" > "$runtime/pid"
+    fi
+    if wait "$recorder_pid"; then result=0; else result=$?; fi
+    printf '%s\n' "$result" > "$runtime/finished"
+}
+
+start_recording() {
+    if ! mkdir "$runtime/recording" 2>/dev/null; then
+        [[ -d $runtime/recording ]] && return 0
+        log_error 'Cannot reserve recording'
+        return 1
+    fi
+    rm -f "$runtime/pid" "$runtime/identity" "$runtime/finished"
+    if ! now_ms > "$runtime/started"; then
+        log_error 'Cannot save recording start time'
+        rmdir "$runtime/recording"
+        return 1
+    fi
+    : > "$runtime/take.wav"
+    launch_recorder </dev/null >> "$log_file" 2>&1 &
+    notify 'Grabando'
+}
+
+write_text() {
+    local text=$1
+    [[ $text =~ [^[:space:]] ]] || return 0
+    if ! printf '%s' "$text" | wtype -d "$TYPE_DELAY_MS" - 2>> "$log_file"; then
+        log_error 'wtype failed'
+        if command -v wl-copy >/dev/null 2>&1; then
+            printf '%s' "$text" | wl-copy 2>> "$log_file" ||
+                log_error 'wl-copy failed'
+        fi
+        return 1
+    fi
+    if [[ $SUBMIT == true ]]; then
+        wtype -k Return 2>> "$log_file" || {
+            log_error 'wtype Return failed'
+            return 1
+        }
+    fi
+}
+
+wav_has_data() {
+    local file=$1 size position=12 length end format_ok=false data_bytes=0
+    local -a bytes
+    size=$(stat -c %s "$file") || return 1
+    (( size >= 12 )) || return 1
+    read -r -a bytes <<< "$(od -An -v -tu1 -w16 -N12 "$file")"
+    [[ ${bytes[*]:0:4} == '82 73 70 70' &&
+        ${bytes[*]:8:4} == '87 65 86 69' ]] || return 1
+    (( bytes[4] + (bytes[5] << 8) + (bytes[6] << 16) +
+        (bytes[7] << 24) + 8 == size )) || return 1
+    while (( position + 8 <= size )); do
+        read -r -a bytes <<< "$(od -An -v -tu1 -w16 -j "$position" -N8 "$file")"
+        (( ${#bytes[@]} == 8 )) || return 1
+        length=$((bytes[4] + (bytes[5] << 8) + (bytes[6] << 16) + (bytes[7] << 24)))
+        end=$((position + 8 + length))
+        (( end + length % 2 <= size )) || return 1
+        case ${bytes[*]:0:4} in
+            '102 109 116 32')
+                (( length >= 16 )) || return 1
+                read -r -a bytes <<< "$(od -An -v -tu1 -w16 -j "$((position + 8))" -N16 "$file")"
+                # Only the PCM format produced by our recorder is accepted.
+                [[ ${bytes[*]} == '1 0 1 0 128 62 0 0 0 125 0 0 2 0 16 0' ]] || return 1
+                format_ok=true
+                ;;
+            '100 97 116 97')
+                (( length > 0 && length % 2 == 0 )) || return 1
+                data_bytes=$((data_bytes + length))
+                ;;
+        esac
+        position=$((end + length % 2))
+    done
+    [[ $format_ok == true ]] && (( data_bytes > 0 && position == size ))
+}
+
+transcribe_recording() {
+    local duration=$1 result=$2 stopped_by_us=${3:-false} text dependency
+    if [[ $result == 1 && $stopped_by_us == true ]] &&
+        wav_has_data "$runtime/take.wav"; then
+        result=0
+    fi
+    if [[ $result != 0 && $result != 143 ]]; then
+        log_error "Microphone capture failed (status $result)"
+        return 1
+    fi
+    if [[ ! -s $runtime/take.wav ]]; then
+        log_error 'Microphone capture is missing or empty'
+        return 1
+    fi
+    (( duration < 10#$MIN_DURATION_MS )) && return 0
+    if ! valid_config; then
+        log_error 'Invalid configuration'
+        return 1
+    fi
+    for dependency in pw-record whisper-cli wtype; do
+        if ! command -v "$dependency" >/dev/null 2>&1; then
+            log_error "Missing command: $dependency"
+            return 1
+        fi
+    done
+    if [[ ! -r $MODEL ]]; then
+        log_error "Model is not readable: $MODEL"
+        return 1
+    fi
+    : > "$runtime/transcript.txt"
+    notify 'Transcribiendo'
+    if ! whisper-cli -m "$MODEL" -f "$runtime/take.wav" -l "$LANGUAGE" \
+        -t "$THREADS" -otxt -of "$runtime/transcript" >> "$log_file" 2>&1; then
+        log_error 'whisper-cli failed'
+        return 1
+    fi
+    # Whisper writes one line per segment; a newline would be typed as Enter.
+    text=$(< "$runtime/transcript.txt")
+    text=${text//$'\n'/ }
+    write_text "$text"
+}
+
+stop_recording() {
+    [[ -d $runtime/recording ]] || return 0
+    local stopped started recorder_pid identity current result duration status=0 stopped_by_us=false
+    stopped=$(now_ms) || return
+    while [[ ! -s $runtime/pid && ! -s $runtime/finished ]]; do sleep 0.01; done
+    if [[ ! -s $runtime/finished ]]; then
+        recorder_pid=$(< "$runtime/pid")
+        identity=$(< "$runtime/identity")
+        if current=$(process_identity "$recorder_pid"); then
+            if [[ $current != "$identity" ]]; then
+                log_error 'Recorder identity mismatch; no signal sent'
+                return 1
+            fi
+            if kill -TERM "$recorder_pid" 2>> "$log_file"; then
+                stopped_by_us=true
+            else
+                # A recorder can exit between the identity check and the signal.
+                log_error 'Recorder exited before TERM'
+            fi
+        fi
+    fi
+    while [[ ! -s $runtime/finished ]]; do sleep 0.01; done
+    started=$(< "$runtime/started")
+    result=$(< "$runtime/finished")
+    duration=$((stopped - started))
+    transcribe_recording "$duration" "$result" "$stopped_by_us" || status=$?
+    rm -f "$runtime/pid" "$runtime/identity" "$runtime/finished" "$runtime/started"
+    rmdir "$runtime/recording" || return 1
+    return "$status"
+}
+
+check_microphone() {
+    local pid identity current deadline result bytes=0 stopped_by_us=false
+    local diagnostic
+    diagnostic=$(mktemp "$runtime/check.XXXXXX.wav") || return
+    pw-record --rate=16000 --channels=1 --format=s16 "$diagnostic" \
+        2>> "$log_file" &
+    pid=$!
+    identity=$(process_identity "$pid") || identity=
+    deadline=$(( $(now_ms) + 3000 ))
+    while (( $(now_ms) < deadline )); do
+        bytes=$(wc -c < "$diagnostic")
+        (( bytes > 4096 )) && break
+        current=$(process_identity "$pid") || break
+        [[ $current == "$identity" ]] || break
+        sleep 0.05
+    done
+    if [[ -n $identity ]] && [[ $(process_identity "$pid") == "$identity" ]]; then
+        if kill -TERM "$pid" 2>> "$log_file"; then
+            stopped_by_us=true
+        else
+            log_error 'Diagnostic recorder exited before TERM'
+        fi
+    fi
+    if wait "$pid"; then result=0; else result=$?; fi
+    bytes=$(wc -c < "$diagnostic")
+    if [[ $result == 1 && $stopped_by_us == true ]] && wav_has_data "$diagnostic"; then
+        result=0
+    fi
+    rm -f "$diagnostic"
+    [[ $result == 0 || $result == 143 ]] && (( bytes > 4096 ))
+}
+
+check_availability() {
+    local dependency status=0
+    for dependency in pw-record whisper-cli wtype; do
+        if command -v "$dependency" >/dev/null 2>&1; then
+            printf 'Command %s: available\n' "$dependency"
+        else
+            printf 'Command %s: MISSING\n' "$dependency"
+            status=1
+        fi
+    done
+    for dependency in wl-copy notify-send; do
+        if command -v "$dependency" >/dev/null 2>&1; then
+            printf 'Optional %s: available\n' "$dependency"
+        else
+            printf 'Optional %s: unavailable (not required)\n' "$dependency"
+        fi
+    done
+    if [[ -r $MODEL ]]; then
+        printf 'Model: readable\n'
+    else
+        printf 'Model: MISSING or unreadable\n'
+        status=1
+    fi
+    printf 'LANGUAGE=%s MODEL=%s THREADS=%s SUBMIT=%s TYPE_DELAY_MS=%s MIN_DURATION_MS=%s NOTIFY=%s\n' \
+        "$LANGUAGE" "$MODEL" "$THREADS" "$SUBMIT" "$TYPE_DELAY_MS" "$MIN_DURATION_MS" "$NOTIFY"
+    if valid_config; then
+        printf 'Configuration: valid\n'
+    else
+        printf 'Configuration: INVALID\n'
+        status=1
+    fi
+    if command -v pw-record >/dev/null 2>&1 && check_microphone; then
+        printf 'Microphone: available\n'
+    else
+        printf 'Microphone: FAILED (see %s)\n' "$log_file"
+        status=1
+    fi
+    return "$status"
+}
+
+dispatch_command() {
+    case ${1:-} in
+        start) start_recording ;;
+        stop) stop_recording ;;
+        toggle)
+            if recording_active; then stop_recording; else start_recording; fi
+            ;;
+        check) check_availability ;;
+        *) printf 'Usage: dictate {start|stop|toggle|check}\n' >&2; return 1 ;;
+    esac
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    load_config && prepare_runtime && dispatch_command "$@"
+fi
