@@ -10,7 +10,7 @@ export MOCK_INPUT="$test_root/input"
 export MOCK_TEXT='áéíóú ñ — texto'
 export MOCK_FAIL=false
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$test_root/bin"
-for utility in awk date mkdir rmdir rm touch sleep wc mktemp cat cmp grep mkfifo stat od; do
+for utility in awk date mkdir rmdir rm touch sleep wc mktemp cat cmp grep mkfifo stat od flock; do
     ln -s "$(command -v "$utility")" "$test_root/bin/$utility"
 done
 export PATH="$test_root/bin"
@@ -70,6 +70,7 @@ reset_events() {
 
 completed_take() {
     mkdir "$runtime/recording"
+    : > "$runtime/recording/stop.lock"
     printf '1000\n' > "$runtime/started"
     printf '%s\n' "${1:-0}" > "$runtime/finished"
     printf 'audio fixture\n' > "$runtime/take.wav"

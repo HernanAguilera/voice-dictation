@@ -97,21 +97,58 @@ launch_recorder() {
     printf '%s\n' "$result" > "$runtime/finished"
 }
 
-start_recording() {
+start_recording_owned() {
     if ! mkdir "$runtime/recording" 2>/dev/null; then
-        [[ -d $runtime/recording ]] && return 0
+        if [[ -d $runtime/recording ]]; then
+            notify_transcribing
+            return 0
+        fi
         log_error 'Cannot reserve recording'
+        return 1
+    fi
+    if ! : > "$runtime/recording/stop.lock"; then
+        log_error 'Cannot create recording stop lock'
+        rmdir "$runtime/recording"
         return 1
     fi
     rm -f "$runtime/pid" "$runtime/identity" "$runtime/finished"
     if ! now_ms > "$runtime/started"; then
         log_error 'Cannot save recording start time'
+        rm -f "$runtime/recording/stop.lock"
         rmdir "$runtime/recording"
         return 1
     fi
     : > "$runtime/take.wav"
     launch_recorder </dev/null >> "$log_file" 2>&1 &
     notify 'Grabando'
+}
+
+notify_transcribing() {
+    local reservation_id lock_id lock_fd lock_status
+    reservation_id=$(stat -Lc '%d:%i' "$runtime/recording" 2>/dev/null) || return 0
+    [[ -s $runtime/finished && -e $runtime/recording/stop.lock ]] || return 0
+    exec {lock_fd}< "$runtime/recording/stop.lock" || return 0
+    lock_id=$(stat -Lc '%d:%i' "/proc/$BASHPID/fd/$lock_fd") || {
+        exec {lock_fd}<&-
+        return 0
+    }
+    if flock -n "$lock_fd"; then
+        exec {lock_fd}<&-
+        return 0
+    else
+        lock_status=$?
+    fi
+    exec {lock_fd}<&-
+    (( lock_status == 1 )) || return 0
+    [[ $(stat -Lc '%d:%i' "$runtime/recording" 2>/dev/null) == "$reservation_id" &&
+        -s $runtime/finished &&
+        $(stat -Lc '%d:%i' "$runtime/recording/stop.lock" 2>/dev/null) == "$lock_id" ]] ||
+        return 0
+    notify 'Todavía transcribiendo'
+}
+
+start_recording() {
+    start_recording_owned
 }
 
 write_text() {
@@ -209,11 +246,16 @@ transcribe_recording() {
     write_text "$text"
 }
 
-stop_recording() {
+stop_recording_owned() {
     [[ -d $runtime/recording ]] || return 0
+    local reservation_id=$1
     local stopped started recorder_pid identity current result duration status=0 stopped_by_us=false
     stopped=$(now_ms) || return
-    while [[ ! -s $runtime/pid && ! -s $runtime/finished ]]; do sleep 0.01; done
+    while [[ ! -s $runtime/pid && ! -s $runtime/finished ]]; do
+        [[ $(stat -Lc '%d:%i' "$runtime/recording" 2>/dev/null) == "$reservation_id" ]] || return 0
+        sleep 0.01
+    done
+    [[ $(stat -Lc '%d:%i' "$runtime/recording" 2>/dev/null) == "$reservation_id" ]] || return 0
     if [[ ! -s $runtime/finished ]]; then
         recorder_pid=$(< "$runtime/pid")
         identity=$(< "$runtime/identity")
@@ -231,12 +273,54 @@ stop_recording() {
         fi
     fi
     while [[ ! -s $runtime/finished ]]; do sleep 0.01; done
+    [[ $(stat -Lc '%d:%i' "$runtime/recording" 2>/dev/null) == "$reservation_id" ]] || return 0
     started=$(< "$runtime/started")
     result=$(< "$runtime/finished")
     duration=$((stopped - started))
     transcribe_recording "$duration" "$result" "$stopped_by_us" || status=$?
     rm -f "$runtime/pid" "$runtime/identity" "$runtime/finished" "$runtime/started"
+    rm -f "$runtime/recording/stop.lock"
     rmdir "$runtime/recording" || return 1
+    return "$status"
+}
+
+stop_recording() {
+    [[ -d $runtime/recording ]] || return 0
+    local reservation_id current_id lock_id status=0 stop_lock_fd
+    reservation_id=$(stat -Lc '%d:%i' "$runtime/recording") || return 1
+    while [[ ! -e $runtime/recording/stop.lock ]]; do
+        [[ -d $runtime/recording ]] || return 0
+        current_id=$(stat -Lc '%d:%i' "$runtime/recording") || return 0
+        [[ $current_id == "$reservation_id" ]] || return 0
+        sleep 0.01
+    done
+    if ! exec {stop_lock_fd}< "$runtime/recording/stop.lock"; then
+        current_id=$(stat -Lc '%d:%i' "$runtime/recording" 2>/dev/null) || current_id=
+        [[ $current_id != "$reservation_id" ]] && return 0
+        log_error 'Cannot open recording stop lock'
+        return 1
+    fi
+    lock_id=$(stat -Lc '%d:%i' "/proc/$BASHPID/fd/$stop_lock_fd") || {
+        exec {stop_lock_fd}<&-
+        return 1
+    }
+    local lock_status
+    if flock -n "$stop_lock_fd"; then lock_status=0; else lock_status=$?; fi
+    if (( lock_status != 0 )); then
+        exec {stop_lock_fd}<&-
+        if (( lock_status == 1 )); then return 0; fi
+        log_error 'Cannot acquire recording stop lock'
+        return 1
+    fi
+    current_id=$(stat -Lc '%d:%i' "$runtime/recording" 2>/dev/null) || current_id=
+    if [[ $current_id != "$reservation_id" ||
+        ! -e $runtime/recording/stop.lock ||
+        $(stat -Lc '%d:%i' "$runtime/recording/stop.lock" 2>/dev/null) != "$lock_id" ]]; then
+        exec {stop_lock_fd}<&-
+        return 0
+    fi
+    stop_recording_owned "$reservation_id" || status=$?
+    exec {stop_lock_fd}<&-
     return "$status"
 }
 
