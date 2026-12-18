@@ -32,9 +32,9 @@ El registro queda en `~/.local/state/voice-dictation/dictate.log`.
 
 | Síntoma | Causa probable | Qué hacer |
 |---|---|---|
-| No aparece nada | Grabación demasiado corta, sin micrófono o sin modelo | `dictate check` y mirar el registro. |
+| No aparece nada | Grabación demasiado corta, toma sin habla (se descarta a propósito), sin micrófono o sin modelo | `dictate check` y mirar el registro. |
 | Se cortan las primeras palabras | Hablaste antes de que arrancara la grabación | Espera un instante tras pulsar. |
 | Faltan caracteres | La aplicación no sigue el ritmo de escritura | Subir `TYPE_DELAY_MS`. |
-| Texto sin sentido | Silencio o ruido de fondo | Hablar una frase completa, cerca del micrófono. |
+| Texto sin sentido | Ruido que el detector de voz confunde con habla | Hablar una frase completa, cerca del micrófono. |
 | Sale en otro idioma | Detección automática con `LANGUAGE=auto` | Fijar `LANGUAGE=es`. |
 | Demora de varios segundos | El modelo se carga en cada dictado | Pasar a la fase 2 de la arquitectura. |

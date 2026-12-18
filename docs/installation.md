@@ -8,7 +8,7 @@ Estado: propuesta de diseño. Sin código implementado.
 |---|---|---|
 | sway | Atajos y escritura en la ventana activa | `sway --version` |
 | `pw-record` | Grabar el micrófono | `pw-record --version` (paquete `pipewire-audio`) |
-| `whisper-cli` | Transcribir | `whisper-cli --version` (paquete `whisper-cpp`) |
+| `whisper-cli` | Transcribir | `whisper-cli --help 2>&1 \| grep -- '--vad-model'` (paquete `whisper-cpp`) |
 | `wtype` | Escribir el texto | `wtype` (paquete `wtype`) |
 | `wl-copy` | Respaldo en el portapapeles | `wl-copy --version` (paquete `wl-clipboard`) |
 | `curl` | Descargar el modelo | `curl --version` |
@@ -42,6 +42,37 @@ sha256sum ~/.cache/voice-dictation/models/ggml-large-v3-turbo-q5_0.bin
 La suma SHA-256, publicada por Hugging Face para ese archivo, debe ser `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2`.
 
 Ocupa 574 MB. Si tu carpeta personal tiene poco espacio, guárdalo en otra partición y apunta ahí la variable `MODEL`.
+
+### Modelo auxiliar de detección de voz
+
+```sh
+(
+url=https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin
+dir=~/.cache/voice-dictation/models
+file=ggml-silero-v6.2.0.bin
+sum=2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987
+mkdir -p "$dir"
+if [[ -e "$dir/$file" ]]; then
+    if [[ $(sha256sum "$dir/$file" | cut -d' ' -f1) == "$sum" ]]; then
+        echo 'Modelo auxiliar ya presente y correcto: se reutiliza'
+    else
+        echo 'Modelo auxiliar presente pero distinto: se conserva' >&2; exit 1
+    fi
+else
+    tmp=$(mktemp "$dir/.ggml-silero-v6.2.0.XXXXXX")
+    if ! curl -fsSL -o "$tmp" "$url"; then rm -f "$tmp"; echo 'Descarga fallida' >&2; exit 1; fi
+    if [[ $(stat -c %s "$tmp") != 885098 || $(sha256sum "$tmp" | cut -d' ' -f1) != "$sum" ]]; then
+        rm -f "$tmp"; echo 'Tamaño o suma incorrectos' >&2; exit 1
+    fi
+    mv -n "$tmp" "$dir/$file"
+    if [[ -e "$tmp" ]]; then echo 'No se publicó: ya existía el fichero' >&2; exit 1; fi
+    echo 'Modelo auxiliar descargado y verificado'
+fi
+sha256sum "$dir/$file"
+)
+```
+
+Si el archivo ya existe y coincide, se reutiliza; si existe y no coincide, se conserva y la instalación se detiene.
 
 ### 4. Poner `dictate` en el `PATH`
 

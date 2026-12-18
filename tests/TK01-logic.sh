@@ -111,6 +111,7 @@ prepare_runtime
 install_mocks
 NOTIFY=false
 MODEL="$test_root/model"
+VAD_MODEL="$test_root/model"
 touch "$MODEL"
 reset_events
 

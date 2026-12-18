@@ -20,6 +20,7 @@ load_config
 prepare_runtime
 NOTIFY=false
 MODEL="$test_root/model"
+VAD_MODEL="$test_root/model"
 touch "$MODEL"
 
 valid_config() { return 0; }

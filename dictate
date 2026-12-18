@@ -21,6 +21,7 @@ physical_cores() {
 load_config() {
     LANGUAGE=es
     MODEL="$HOME/.cache/voice-dictation/models/ggml-large-v3-turbo-q5_0.bin"
+    VAD_MODEL="${VAD_MODEL:-$HOME/.cache/voice-dictation/models/ggml-silero-v6.2.0.bin}"
     THREADS=$(physical_cores) || return
     SUBMIT=false
     TYPE_DELAY_MS=10
@@ -233,17 +234,22 @@ transcribe_recording() {
         log_error "Model is not readable: $MODEL"
         return 1
     fi
+    if [[ ! -r $VAD_MODEL ]]; then
+        log_error "VAD model is not readable: $VAD_MODEL"
+        return 1
+    fi
     : > "$runtime/transcript.txt"
     notify 'Transcribiendo'
     if ! whisper-cli -m "$MODEL" -f "$runtime/take.wav" -l "$LANGUAGE" \
-        -t "$THREADS" -otxt -of "$runtime/transcript" >> "$log_file" 2>&1; then
+        -t "$THREADS" --vad -vm "$VAD_MODEL" -otxt -of "$runtime/transcript" >> "$log_file" 2>&1; then
         log_error 'whisper-cli failed'
         return 1
     fi
     # Whisper writes one line per segment; a newline would be typed as Enter.
     text=$(< "$runtime/transcript.txt")
     text=${text//$'\n'/ }
-    write_text "$text"
+    text=${text%"${text##*[![:space:]]}"}
+    write_text "$text "
 }
 
 stop_recording_owned() {
@@ -379,8 +385,14 @@ check_availability() {
         printf 'Model: MISSING or unreadable\n'
         status=1
     fi
-    printf 'LANGUAGE=%s MODEL=%s THREADS=%s SUBMIT=%s TYPE_DELAY_MS=%s MIN_DURATION_MS=%s NOTIFY=%s\n' \
-        "$LANGUAGE" "$MODEL" "$THREADS" "$SUBMIT" "$TYPE_DELAY_MS" "$MIN_DURATION_MS" "$NOTIFY"
+    if [[ -r $VAD_MODEL ]]; then
+        printf 'VAD model: readable\n'
+    else
+        printf 'VAD model: MISSING or unreadable\n'
+        status=1
+    fi
+    printf 'LANGUAGE=%s MODEL=%s VAD_MODEL=%s THREADS=%s SUBMIT=%s TYPE_DELAY_MS=%s MIN_DURATION_MS=%s NOTIFY=%s\n' \
+        "$LANGUAGE" "$MODEL" "$VAD_MODEL" "$THREADS" "$SUBMIT" "$TYPE_DELAY_MS" "$MIN_DURATION_MS" "$NOTIFY"
     if valid_config; then
         printf 'Configuration: valid\n'
     else

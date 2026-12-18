@@ -23,6 +23,7 @@ NOTIFY=true
 |---|---|---|
 | `LANGUAGE` | `es` | Idioma que hablas. Con `auto`, el modelo lo detecta en cada dictado. |
 | `MODEL` | `~/.cache/voice-dictation/models/ggml-large-v3-turbo-q5_0.bin` | Ruta del modelo de whisper.cpp. |
+| `VAD_MODEL` | `~/.cache/voice-dictation/models/ggml-silero-v6.2.0.bin` | Ruta del modelo de detección de voz. Sin él, `dictate` no transcribe. |
 | `THREADS` | Un hilo por núcleo físico | Hilos que usa la transcripción. |
 | `SUBMIT` | `false` | Con `true`, pulsa Intro al terminar de escribir. |
 | `TYPE_DELAY_MS` | `10` | Milisegundos entre tecla y tecla. Súbelo si la aplicación pierde caracteres. |
