@@ -30,7 +30,10 @@ empty_events() {
 }
 
 install_mocks() {
-    cat > "$test_root/bin/whisper-cli" <<'MOCK'
+    local whisper_cli
+    whisper_cli=$(whisper_cli_path)
+    mkdir -p "${whisper_cli%/*}"
+    cat > "$whisper_cli" <<'MOCK'
 #!/bin/bash
 printf 'whisper\n' >> "$MOCK_EVENTS"
 while (( $# )); do
@@ -59,7 +62,7 @@ MOCK
 printf 'Unexpected recorder invocation\n' >&2
 exit 99
 MOCK
-    /usr/bin/chmod +x "$test_root/bin/whisper-cli" "$test_root/bin/wtype" \
+    /usr/bin/chmod +x "$whisper_cli" "$test_root/bin/wtype" \
         "$test_root/bin/wl-copy" "$test_root/bin/notify-send" "$test_root/bin/pw-record"
 }
 
@@ -186,10 +189,11 @@ CPU
         ;;
     R7)
         now_ms() { printf '2000\n'; }
-        rm "$test_root/bin/whisper-cli"
+        rm "$(whisper_cli_path)"
         completed_take
         expect_error stop_recording
-        grep -q 'Missing command: whisper-cli' "$log_file" || fail R7 'Missing command not logged'
+        grep -q "Vulkan transcriber missing or not executable: $(whisper_cli_path)" "$log_file" ||
+            fail R7 'Missing Vulkan transcriber not logged'
         empty_events
         install_mocks
         rm "$MODEL"

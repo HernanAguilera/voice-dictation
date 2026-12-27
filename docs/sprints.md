@@ -9,11 +9,11 @@
 
 - [x] **[TK01]** Dictado local de extremo a extremo, fase 1 `docs/tasks/TK01-dictado-local-fase-1.md` — **8 pts**
 - [x] **[TK02]** Dictado sin texto fantasma y con espacio final `docs/tasks/TK02-dictado-sin-texto-fantasma-y-con-espacio-final.md` — **5 pts**
-- [ ] **[TK03]** Dictado con la gráfica integrada `docs/tasks/TK03-dictado-con-la-grafica-integrada.md` — **5 pts, especulativos; en implementación**
+- [x] **[TK03]** Dictado con la gráfica integrada `docs/tasks/TK03-dictado-con-la-grafica-integrada.md` — **5 pts, especulativos; cerrada funcional y documentalmente**
 
 ## Próximo paso
 
-1. TK03 · Dictado con la gráfica integrada: 4F concedida con ajustes. Implementar en el checkout activo, revisar la implementación, ajustar la documentación y hacer el commit sin push.
+1. Hacer el commit local de cierre de TK03 · Dictado con la gráfica integrada, sin push.
 
 ## Fuera de este sprint
 

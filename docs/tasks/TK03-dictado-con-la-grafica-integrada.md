@@ -2,9 +2,14 @@
 
 ## Estado y estimación
 
-1. Estado: en implementación (paso 5). El usuario concedió 4F con los ajustes de ejecución del [plan aprobado](../action-plans/TK03-dictado-con-la-grafica-integrada.md); no se reabre su revisión.
+1. Estado: cerrada funcional y documentalmente tras el PASS de la revisión independiente del paso 6.
 2. Estimación vigente: **5 puntos especulativos**, revisados y aprobados. Los 8 puntos del registro anterior quedan como historial.
-3. Alcance operativo: implementación y revisión en el checkout activo, con el riesgo aceptado de que F7 falle durante la edición. El implementador instala con el hogar real y los requisitos ya confirmados por el usuario. No hay activación aparte; si falla, se vuelve por Git al `dictate` anterior con el `whisper-cpp` de pacman que sigue instalado.
+3. Evidencia de cierre (2026-12-27):
+   1. V1: dictado de audio público con HOME y runtime aislados, usando el transcriptor v1.9.5 instalado; la misma toma registra fecha y ruta del motor, Radeon `AMD Radeon Graphics (RADV RENOIR)`, `Vulkan0`, ausencia de fallo de inicialización y texto transcrito.
+   2. V2: primera instalación del transcriptor v1.9.5 y comprobación final `dictate check` con grabador de prueba; el motor quedó disponible y se detectó `--vad-model`.
+   3. V3: lectura de `README.md`, `docs/architecture.md`, `docs/decisions.md`, `docs/installation.md` y `docs/usage.md`; no se ejecutó la actualización documentada.
+   4. Ensayos Bash autorizados: TK01 7/7, TK02 3/3 y TK11 PASS. La primera invocación directa devolvió 126 por falta de permiso de ejecución en los scripts; no representa fallos de casos. Con Bash, todos los casos terminaron con salida 0.
+   5. F7 manual opcional: no ejecutado por el equipo.
 4. Dependencias de otras tareas: TK01 · Dictado local de extremo a extremo, fase 1, y TK02 · Dictado sin texto fantasma y con espacio final, ambas cerradas. TK03 modifica su ejecutable `dictate`.
 5. Sprint: asignada al [Sprint 1](../sprints.md#sprint-1--dictado-local-funcional-fase-1) con 5 puntos especulativos.
 
@@ -66,9 +71,9 @@ Que al dictar con el atajo de la persona usuaria (F7) la transcripción local co
 
 1. La selección del transcriptor, la versión instalada y el comportamiento sin gráfica o sin Vulkan están fijados en el plan; el `whisper-cpp` existente se conserva (restricción 5).
 2. La evidencia es una muestra: un dictado de unos 10 s, dos mediciones por versión y texto idéntico. Otros dictados, otros equipos y otros controladores no están observados; la igualdad de texto entre la compilación con Vulkan y la de CPU no está garantizada y no es criterio.
-3. Riesgo del cómo: la instalación en un entorno limpio puede exigir ajustes y paquetes que la compilación de prueba no necesitó, porque el equipo de la prueba ya tenía `vulkan-radeon` y `shaderc`; la compilación tarda minutos. El plan corrige la estimación si el cómo lo agrava.
-4. La actualización del transcriptor compilado se documentará según el plan; el paso «Actualizar» de la guía de partida (`docs/installation.md:114-118`) hoy solo indica `git pull`.
+3. La prueba de instalación valida el flujo en un HOME de prueba, no una máquina limpia ni todos los entornos Arch; otros equipos y controladores no se observaron.
+4. El procedimiento de actualización quedó documentado y revisado por lectura; no se ejecutó como parte de V3.
 
-## Próximo paso
+## Siguiente paso
 
-1. Implementar con los ajustes aprobados en 4F. Después, revisar la implementación, ajustar la documentación y hacer el commit sin push.
+1. Hacer el commit local de cierre, sin push.

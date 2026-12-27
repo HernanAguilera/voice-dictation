@@ -1,6 +1,6 @@
 # Instalación
 
-Estado: fase 1 implementada. TK01 · Dictado local, fase 1 y TK02 · Dictado sin texto fantasma y con espacio final están cerradas y registradas en Git.
+Estado: dictado local con Vulkan. TK01 · Dictado local, fase 1 y TK02 · Dictado sin texto fantasma y con espacio final están cerradas.
 
 ## Requisitos
 
@@ -8,10 +8,12 @@ Estado: fase 1 implementada. TK01 · Dictado local, fase 1 y TK02 · Dictado sin
 |---|---|---|
 | sway | Atajos y escritura en la ventana activa | `sway --version` |
 | `pw-record` | Grabar el micrófono | `pw-record --version` (paquete `pipewire-audio`) |
-| `whisper-cli` | Transcribir | `whisper-cli --help 2>&1 \| grep -- '--vad-model'` (paquete `whisper-cpp`) |
+| `git`, `curl` | Obtener el motor y los modelos | `git --version`, `curl --version` |
+| `gcc`, `make`, `cmake`, `vulkan-headers`, `spirv-headers`, `shaderc` | Compilar el motor con Vulkan (`shaderc` provee `glslc`) | `gcc --version`, `make --version`, `cmake --version`, `pacman -Q vulkan-headers spirv-headers shaderc` |
+| `vulkan-icd-loader`, `vulkan-radeon` | Ejecutar Vulkan en la Radeon | `pacman -Q vulkan-icd-loader vulkan-radeon` |
+| `whisper-cli` | Transcribir con Vulkan | `dictate check` |
 | `wtype` | Escribir el texto | `wtype` (paquete `wtype`) |
 | `wl-copy` | Respaldo en el portapapeles | `wl-copy --version` (paquete `wl-clipboard`) |
-| `curl` | Descargar el modelo | `curl --version` |
 | `notify-send` | Avisos. Opcional | `notify-send --version` (paquete `libnotify`) |
 
 `wtype` necesita que el compositor implemente el protocolo de teclado virtual de Wayland. sway lo hace; GNOME y KDE Plasma sobre Wayland, no.
@@ -21,8 +23,10 @@ Estado: fase 1 implementada. TK01 · Dictado local, fase 1 y TK02 · Dictado sin
 ### 1. Paquetes
 
 ```sh
-sudo pacman -S --needed whisper-cpp wtype pipewire-audio wl-clipboard
+sudo pacman -S --needed git curl gcc make cmake vulkan-headers spirv-headers shaderc vulkan-icd-loader vulkan-radeon wtype pipewire-audio wl-clipboard
 ```
+
+`wl-clipboard` y `libnotify` son opcionales. Para instalar solo el aviso opcional: `sudo pacman -S --needed libnotify`.
 
 ### 2. Clonar el repositorio
 
@@ -74,7 +78,17 @@ sha256sum "$dir/$file"
 
 Si el archivo ya existe y coincide, se reutiliza; si existe y no coincide, se conserva y la instalación se detiene.
 
-### 4. Poner `dictate` en el `PATH`
+### 4. Instalar el transcriptor con Vulkan
+
+Desde la carpeta del repositorio:
+
+```sh
+./scripts/install-whisper-vulkan
+```
+
+El instalador obtiene whisper.cpp v1.9.5, verifica su revisión y compila el ejecutable Vulkan en `~/.local/share/voice-dictation/whisper/v1.9.5/`. No instala paquetes ni reemplaza el `whisper-cpp` del sistema. Si el destino ya existe, se detiene sin sobrescribirlo.
+
+### 5. Poner `dictate` en el `PATH`
 
 Desde la carpeta del repositorio:
 
@@ -83,7 +97,7 @@ mkdir -p ~/.local/bin
 ln -s "$PWD/dictate" ~/.local/bin/dictate
 ```
 
-### 5. Añadir el atajo en sway
+### 6. Añadir el atajo en sway
 
 En `~/.config/sway/config`:
 
@@ -94,13 +108,13 @@ bindsym --release F7 exec dictate stop
 
 Usa una tecla que no tengas ya asignada. Aplica el cambio con `swaymsg reload`.
 
-### 6. Comprobar
+### 7. Comprobar
 
 ```sh
 dictate check
 ```
 
-Tiene que indicar que están los comandos, el modelo, el micrófono y la configuración. `wl-copy` y `notify-send` son opcionales: si faltan, `dictate check` lo señala, pero no impiden dictar.
+Tiene que indicar que el transcriptor privado está disponible y que soporta `--vad-model`, además de los modelos, micrófono y configuración. `wl-copy` y `notify-send` son opcionales.
 
 ## Probar sin el atajo
 
@@ -113,12 +127,67 @@ dictate stop
 
 ## Actualizar
 
-```sh
-git pull
+Ejecuta este bloque con Bash desde el repositorio al que apunta el enlace de `dictate`, sin cambios locales.
+
+```bash
+(
+set -euo pipefail
+repo=$(git rev-parse --show-toplevel)
+git -C "$repo" fetch origin
+revision=$(git -C "$repo" rev-parse --verify 'origin/main^{commit}')
+git -C "$repo" merge-base --is-ancestor HEAD "$revision" || {
+    printf '%s\n' 'La revisión fijada no permite un avance directo.' >&2
+    exit 1
+}
+
+# Read only the literal returned by whisper_cli_path; never run dictate.
+if ! path=$(git -C "$repo" show "$revision:dictate" | awk '
+    /^[[:blank:]]*(function[[:blank:]]+)?whisper_cli_path([[:blank:](]|$)/ {
+        if (++count != 1 || $0 != "whisper_cli_path() {") exit 1
+        if ((getline) != 1 ||
+            $0 !~ /^    printf \047%s\\n\047 ("[$]HOME\/[-[:alnum:]_.\/]+"|~\/[-[:alnum:]_.\/]+)$/) exit 1
+        path = $3
+        gsub(/"/, "", path)
+        if ((getline) != 1 || $0 != "}") exit 1
+    }
+    END {
+        if (count != 1 || path == "") exit 1
+        print path
+    }
+'); then
+    printf '%s\n' 'No se pudo identificar una ruta literal única en dictate; no se actualizó.' >&2
+    exit 1
+fi
+case "$path" in
+    '$HOME/'*) engine="${HOME:?}/${path#'$HOME/'}" ;;
+    '~/'*)     engine="${HOME:?}/${path#'~/'}" ;;
+esac
+
+if [[ ! -e $engine && ! -L $engine ]]; then
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    git -C "$repo" show "$revision:scripts/install-whisper-vulkan" > "$tmp/install-whisper-vulkan"
+    if ! bash "$tmp/install-whisper-vulkan"; then
+        printf '%s\n' 'La instalación del motor falló; no se actualizó.' >&2
+        exit 1
+    fi
+fi
+if [[ ! -f $engine || ! -x $engine ]]; then
+    printf 'El motor requerido no es un archivo ejecutable: %s\n' "$engine" >&2
+    exit 1
+fi
+
+git -C "$repo" merge --ff-only "$revision"
+)
 ```
+
+El bloque lee `whisper_cli_path` del `dictate` de la revisión fijada. Para v1.9.5, la fuente declara `"$HOME/.local/share/voice-dictation/whisper/v1.9.5/whisper-cli"`. El bloque resuelve `$HOME/` o `~/` contra tu carpeta personal, sin ejecutar ese código ni pedirte una ruta. Si cambia la forma de declarar la ruta o no puede identificarla sin ambigüedad, se detiene.
+
+Si falta ese archivo, ejecuta el instalador de la misma revisión desde un directorio temporal privado. Si el instalador falla o el archivo requerido no es ejecutable, no cambia el `dictate` activo. Solo con el ejecutable disponible avanza a la revisión fijada, sin otro `pull`. El motor anterior se conserva.
 
 ## Desinstalar
 
 1. Quita las dos líneas del atajo de `~/.config/sway/config` y ejecuta `swaymsg reload`.
-2. Ejecuta `rm ~/.local/bin/dictate`.
-3. Borra la carpeta del repositorio, el modelo y `~/.config/voice-dictation`.
+2. Quita el enlace con `rm -f ~/.local/bin/dictate`.
+3. Si ya no se usa, quita el motor propio con `rm -rf ~/.local/share/voice-dictation/whisper/v1.9.5`.
+4. Conserva los paquetes del sistema, los modelos compartidos y `~/.config/voice-dictation` salvo que quieras retirarlos por separado.

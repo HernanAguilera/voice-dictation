@@ -4,25 +4,25 @@ Dictado por voz para Linux con sway (Wayland). Mantienes pulsado un atajo, habla
 
 Todo ocurre en el equipo, sin conexión: la voz no sale de tu computadora.
 
-**Estado: diseño. Todavía no hay código.** Esta documentación describe qué hará el proyecto y cómo.
+**Estado:** dictado local implementado; la transcripción usa Vulkan en la Radeon integrada cuando está disponible.
 
 ## Cómo funciona
 
 1. **Atajo.** sway ejecuta `dictate start` al pulsar la tecla y `dictate stop` al soltarla.
 2. **Grabación.** `pw-record`, de PipeWire, guarda la voz en un archivo WAV de 16 kHz, mono.
-3. **Transcripción.** `whisper-cli`, de whisper.cpp, convierte el audio en texto con el modelo Large v3 Turbo.
+3. **Transcripción.** whisper.cpp convierte el audio en texto con el modelo Large v3 Turbo mediante Vulkan en la gráfica integrada.
 4. **Escritura.** `wtype` teclea el texto en la ventana activa. Con `SUBMIT` activado, pulsa Intro al final.
 
 ## Requisitos
 
 - Arch Linux o derivado (CachyOS), sway, PipeWire y un micrófono.
-- Paquetes de los repositorios oficiales: `whisper-cpp`, `wtype`, `pipewire-audio` y, opcional, `wl-clipboard`.
-- 574 MB de disco para el modelo. No hace falta placa de video: corre en el procesador.
+- Paquetes de los repositorios oficiales: `git`, `curl`, `gcc`, `make`, `cmake`, `vulkan-headers`, `spirv-headers`, `shaderc`, `vulkan-icd-loader`, `vulkan-radeon`, `wtype`, `pipewire-audio` y, opcional, `wl-clipboard`.
+- 574 MB de disco para el modelo. La guía de [instalación](docs/installation.md) incluye dependencias, motor Vulkan y configuración.
 
 ## Instalación
 
 ```sh
-sudo pacman -S --needed whisper-cpp wtype pipewire-audio wl-clipboard
+sudo pacman -S --needed git curl gcc make cmake vulkan-headers spirv-headers shaderc vulkan-icd-loader vulkan-radeon wtype pipewire-audio wl-clipboard
 git clone git@github.com:HernanAguilera/voice-dictation.git
 ```
 

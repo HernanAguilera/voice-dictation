@@ -18,6 +18,10 @@ physical_cores() {
     ' "${1:-/proc/cpuinfo}"
 }
 
+whisper_cli_path() {
+    printf '%s\n' "$HOME/.local/share/voice-dictation/whisper/v1.9.5/whisper-cli"
+}
+
 load_config() {
     LANGUAGE=es
     MODEL="$HOME/.cache/voice-dictation/models/ggml-large-v3-turbo-q5_0.bin"
@@ -206,7 +210,7 @@ wav_has_data() {
 }
 
 transcribe_recording() {
-    local duration=$1 result=$2 stopped_by_us=${3:-false} text dependency
+    local duration=$1 result=$2 stopped_by_us=${3:-false} text dependency whisper_cli
     if [[ $result == 1 && $stopped_by_us == true ]] &&
         wav_has_data "$runtime/take.wav"; then
         result=0
@@ -224,12 +228,17 @@ transcribe_recording() {
         log_error 'Invalid configuration'
         return 1
     fi
-    for dependency in pw-record whisper-cli wtype; do
+    for dependency in pw-record wtype; do
         if ! command -v "$dependency" >/dev/null 2>&1; then
             log_error "Missing command: $dependency"
             return 1
         fi
     done
+    whisper_cli=$(whisper_cli_path)
+    if [[ ! -x $whisper_cli ]]; then
+        log_error "Vulkan transcriber missing or not executable: $whisper_cli"
+        return 1
+    fi
     if [[ ! -r $MODEL ]]; then
         log_error "Model is not readable: $MODEL"
         return 1
@@ -240,7 +249,8 @@ transcribe_recording() {
     fi
     : > "$runtime/transcript.txt"
     notify 'Transcribiendo'
-    if ! whisper-cli -m "$MODEL" -f "$runtime/take.wav" -l "$LANGUAGE" \
+    printf '%s %s\n' "$(date -Iseconds)" "Transcriber: $whisper_cli" >> "$log_file"
+    if ! "$whisper_cli" -m "$MODEL" -f "$runtime/take.wav" -l "$LANGUAGE" \
         -t "$THREADS" --vad -vm "$VAD_MODEL" -otxt -of "$runtime/transcript" >> "$log_file" 2>&1; then
         log_error 'whisper-cli failed'
         return 1
@@ -363,8 +373,8 @@ check_microphone() {
 }
 
 check_availability() {
-    local dependency status=0
-    for dependency in pw-record whisper-cli wtype; do
+    local dependency status=0 whisper_cli help_output help_status
+    for dependency in pw-record wtype; do
         if command -v "$dependency" >/dev/null 2>&1; then
             printf 'Command %s: available\n' "$dependency"
         else
@@ -372,6 +382,28 @@ check_availability() {
             status=1
         fi
     done
+    whisper_cli=$(whisper_cli_path)
+    if [[ -x $whisper_cli ]]; then
+        if help_output=$("$whisper_cli" --help 2>&1); then
+            if [[ $help_output == *--vad-model* ]]; then
+                printf 'Vulkan transcriber: available (%s)\n' "$whisper_cli"
+                printf 'Vulkan transcriber: supports --vad-model\n'
+            else
+                printf 'Vulkan transcriber: starts but lacks --vad-model support (%s)\n' "$whisper_cli"
+                status=1
+            fi
+        else
+            help_status=$?
+            printf '%s %s: transcriber --help failed (exit %s)\n%s\n' \
+                "$(date -Iseconds)" "$whisper_cli" "$help_status" "$help_output" >> "$log_file"
+            printf 'Vulkan transcriber: failed to start with --help (exit %s; details in %s)\n' \
+                "$help_status" "$log_file"
+            status=1
+        fi
+    else
+        printf 'Vulkan transcriber: MISSING or not executable (%s)\n' "$whisper_cli"
+        status=1
+    fi
     for dependency in wl-copy notify-send; do
         if command -v "$dependency" >/dev/null 2>&1; then
             printf 'Optional %s: available\n' "$dependency"

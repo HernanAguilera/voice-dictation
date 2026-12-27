@@ -1,6 +1,6 @@
 # Arquitectura
 
-Estado: fase 1 implementada. TK01 · Dictado local, fase 1 y TK02 · Dictado sin texto fantasma y con espacio final están cerradas y registradas en Git.
+Estado: dictado local con Vulkan. TK01 · Dictado local, fase 1 y TK02 · Dictado sin texto fantasma y con espacio final están cerradas.
 
 ## Objetivo y alcance
 
@@ -17,7 +17,7 @@ Queda fuera, al menos por ahora:
 
 ```text
 tecla pulsada ─► dictate start ─► pw-record ──────────────► take.wav
-tecla soltada ─► dictate stop  ─► whisper-cli ─► texto ─► wtype ─► ventana activa
+tecla soltada ─► dictate stop  ─► whisper.cpp (Vulkan) ─► texto ─► wtype ─► ventana activa
                                                         │
                                                         └─► con SUBMIT=true: wtype -k Return
 ```
@@ -25,7 +25,7 @@ tecla soltada ─► dictate stop  ─► whisper-cli ─► texto ─► wtype 
 1. `dictate start` arranca `pw-record` en segundo plano y anota su identificador de proceso.
 2. `dictate stop` detiene la grabación y espera a que el archivo quede cerrado.
 3. Si la grabación dura menos que `MIN_DURATION_MS`, se descarta y no se escribe nada.
-4. `whisper-cli` transcribe el archivo con el modelo y el idioma de la configuración.
+4. El ejecutable privado de whisper.cpp transcribe el archivo con el modelo y el idioma de la configuración mediante Vulkan.
 5. `wtype` teclea el resultado. Si `SUBMIT` es `true`, teclea Intro al final.
 
 El texto va a la ventana que tenga el foco al terminar la transcripción, no a la que lo tenía al empezar a grabar.
@@ -36,7 +36,7 @@ El texto va a la ventana que tenga el foco al terminar la transcripción, no a l
 |---|---|---|
 | Atajo | sway: `bindsym` y `bindsym --release` | El compositor se ocupa del teclado: no hacen falta permisos extra. |
 | Grabación | `pw-record` | Ya viene con PipeWire y graba WAV de 16 kHz, mono, que es lo que acepta `whisper-cli`. |
-| Transcripción | `whisper-cli` | Reconocimiento local y multilingüe, en los repositorios oficiales. |
+| Transcripción | whisper.cpp v1.9.5 con Vulkan | Reconocimiento local y multilingüe en el ejecutable privado del usuario. |
 | Escritura | `wtype` | Escribe texto en cualquier ventana de sway, con acentos y ñ, sin tocar el portapapeles. |
 | Respaldo | `wl-copy`, opcional | Si `wtype` falla, el texto queda en el portapapeles. |
 | Avisos | `notify-send` | Aviso breve de «Grabando» y «Transcribiendo». Opcional. |
@@ -51,6 +51,7 @@ El texto va a la ventana que tenga el foco al terminar la transcripción, no a l
 | Qué | Ruta |
 |---|---|
 | Script | `dictate`, en este repositorio, enlazado en `~/.local/bin/dictate` |
+| Transcriptor | `~/.local/share/voice-dictation/whisper/v1.9.5/whisper-cli` |
 | Configuración | `~/.config/voice-dictation/config` |
 | Modelo | `~/.cache/voice-dictation/models/` o la ruta indicada en `MODEL` |
 | Grabación temporal | `$XDG_RUNTIME_DIR/voice-dictation/take.wav` |
@@ -64,6 +65,7 @@ El texto va a la ventana que tenga el foco al terminar la transcripción, no a l
 | La transcripción no devuelve texto | No escribe nada. |
 | `wtype` falla | Lo anota en el registro. Si `wl-copy` está instalado, lo copia también al portapapeles. |
 | Falta un comando, el modelo o el micrófono | `dictate check` dice cuál falta; `dictate stop` lo anota en el registro. |
+| No inicia el motor Vulkan | El registro de la toma conserva la salida y el error del motor; esa toma no se presenta como acelerada. |
 | `dictate stop` sin grabación en curso | No hace nada. |
 
 ## Límites conocidos

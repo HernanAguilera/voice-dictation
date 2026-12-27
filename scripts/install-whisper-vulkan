@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+version=v1.9.5
+revision=d1be6fde11ac6e0407606b4e42fe72d34add8037
+destination="$HOME/.local/share/voice-dictation/whisper/$version"
+work=$(mktemp -d "${TMPDIR:-/tmp}/voice-dictation-whisper.XXXXXX")
+installed_directory=false
+
+cleanup() {
+    rm -rf "$work"
+    if [[ $installed_directory == true && ! -x $destination/whisper-cli ]]; then
+        rm -f "$destination/whisper-cli"
+        rmdir "$destination" 2>/dev/null || :
+    fi
+}
+trap cleanup EXIT
+
+if [[ -e $destination ]]; then
+    printf 'Destination already exists; refusing to overwrite: %s\n' "$destination" >&2
+    exit 1
+fi
+
+git clone --depth 1 --branch "$version" https://github.com/ggml-org/whisper.cpp.git "$work/whisper.cpp"
+actual_revision=$(git -C "$work/whisper.cpp" rev-parse HEAD)
+if [[ $actual_revision != "$revision" ]]; then
+    printf 'Unexpected whisper.cpp revision: %s\n' "$actual_revision" >&2
+    exit 1
+fi
+
+cmake -S "$work/whisper.cpp" -B "$work/whisper.cpp/build" \
+    -DGGML_VULKAN=1 -DBUILD_SHARED_LIBS=OFF
+cmake --build "$work/whisper.cpp/build" -j --config Release --target whisper-cli
+
+mkdir -p "${destination%/*}"
+mkdir "$destination"
+installed_directory=true
+install -m 0755 "$work/whisper.cpp/build/bin/whisper-cli" "$destination/whisper-cli"
+printf 'Installed whisper.cpp %s with Vulkan: %s\n' "$version" "$destination/whisper-cli"

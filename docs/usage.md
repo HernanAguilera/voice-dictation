@@ -1,6 +1,6 @@
 # Uso
 
-Estado: fase 1 implementada. TK01 · Dictado local, fase 1 y TK02 · Dictado sin texto fantasma y con espacio final están cerradas y registradas en Git.
+Estado: dictado local con Vulkan. TK01 · Dictado local, fase 1 y TK02 · Dictado sin texto fantasma y con espacio final están cerradas.
 
 ## Dictar
 
@@ -28,6 +28,8 @@ Al principio conviene `SUBMIT=false`, para revisar nombres de archivos y comando
 
 El registro queda en `~/.local/state/voice-dictation/dictate.log`.
 
+La entrada de cada toma incluye fecha, ruta y salida del motor. Atribuye Vulkan solo si esa entrada muestra los marcadores `ggml_vulkan` y `whisper_backend_init_gpu` y no hay fallo de inicialización. Si el motor continúa en CPU, puede escribir texto, pero esa toma no se considera acelerada; si el proceso falla, registra el error y no escribe. `no GPU found` del detector de voz es normal porque ese detector usa CPU, y no indica un fallo del transcriptor. Consulta [instalación](installation.md) para instalar, actualizar o desinstalar el motor.
+
 ## Problemas frecuentes
 
 | Síntoma | Causa probable | Qué hacer |
@@ -37,4 +39,5 @@ El registro queda en `~/.local/state/voice-dictation/dictate.log`.
 | Faltan caracteres | La aplicación no sigue el ritmo de escritura | Subir `TYPE_DELAY_MS`. |
 | Texto sin sentido | Ruido que el detector de voz confunde con habla | Hablar una frase completa, cerca del micrófono. |
 | Sale en otro idioma | Detección automática con `LANGUAGE=auto` | Fijar `LANGUAGE=es`. |
-| Demora de varios segundos | El modelo se carga en cada dictado | Pasar a la fase 2 de la arquitectura. |
+| El registro indica que el transcriptor sigue en CPU | Vulkan no se inicializó y whisper.cpp continuó en CPU | El dictado puede escribir texto, pero no se atribuye a Vulkan. |
+| Error de inicialización del motor | La gráfica o el controlador Vulkan no está disponible | Revisa el error del motor en el registro y la instalación de Vulkan. |

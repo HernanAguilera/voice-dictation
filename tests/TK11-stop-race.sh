@@ -35,7 +35,9 @@ kill() {
     fi
 }
 
-cat > "$test_root/bin/whisper-cli" <<'MOCK'
+whisper_cli=$(whisper_cli_path)
+mkdir -p "${whisper_cli%/*}"
+cat > "$whisper_cli" <<'MOCK'
 #!/usr/bin/env bash
 printf 'whisper\n' >> "$MOCK_EVENTS"
 if [[ ${MOCK_BLOCK:-false} == true ]]; then
@@ -52,7 +54,7 @@ cat > "$test_root/bin/wtype" <<'MOCK'
 #!/usr/bin/env bash
 exit 0
 MOCK
-chmod +x "$test_root/bin/whisper-cli" "$test_root/bin/wtype"
+chmod +x "$whisper_cli" "$test_root/bin/wtype"
 
 # A stop arriving while start is blocked in its notification must own the
 # published take and finish it without requiring another stop.

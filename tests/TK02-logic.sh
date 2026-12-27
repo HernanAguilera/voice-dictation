@@ -18,15 +18,31 @@ source "$repository/dictate"
 load_config
 prepare_runtime
 NOTIFY=false
-MODEL=/home/hernan/.cache/voice-dictation/models/ggml-large-v3-turbo-q5_0.bin
-VAD_MODEL=/home/hernan/.cache/voice-dictation/models/ggml-silero-v6.2.0.bin
-export MODEL VAD_MODEL
-REAL_WHISPER=/usr/sbin/whisper-cli
 REAL_FFMPEG=/usr/sbin/ffmpeg
 REAL_FFPROBE=/usr/sbin/ffprobe
-export test_root log_file REAL_WHISPER REAL_FFMPEG REAL_FFPROBE
+export test_root log_file REAL_FFMPEG REAL_FFPROBE
 
 fail() { printf 'FAIL %s: %s (evidence: %s)\n' "$criterion" "$1" "$test_root" >&2; exit 1; }
+case $criterion in
+    R1|R2)
+        [[ $# == 4 ]] || fail 'Usage: R1|R2 <absolute motor> <absolute model> <absolute VAD model>'
+        [[ $2 == /* && -x $2 ]] || fail 'motor path must be absolute and executable'
+        [[ $3 == /* && -r $3 ]] || fail 'model path must be absolute and readable'
+        [[ $4 == /* && -r $4 ]] || fail 'VAD model path must be absolute and readable'
+        REAL_WHISPER=$2
+        MODEL=$3
+        VAD_MODEL=$4
+        ;;
+    R3)
+        REAL_WHISPER=
+        MODEL="$test_root/model"
+        VAD_MODEL="$test_root/vad-model"
+        : > "$MODEL"
+        : > "$VAD_MODEL"
+        ;;
+    *) fail 'Use R1, R2 or R3' ;;
+esac
+export MODEL VAD_MODEL REAL_WHISPER
 write_mocks() {
     cat > "$test_root/bin/wtype" <<'MOCK'
 #!/bin/bash
@@ -56,7 +72,10 @@ reset_take() {
     rm -f "$test_root/args."*
 }
 install_real_wrapper() {
-    cat > "$test_root/bin/whisper-cli" <<'MOCK'
+    local whisper_cli
+    whisper_cli=$(whisper_cli_path)
+    mkdir -p "${whisper_cli%/*}"
+    cat > "$whisper_cli" <<'MOCK'
 #!/bin/bash
 count=0
 for existing in "$test_root"/args.*; do [[ -e $existing ]] && ((count += 1)); done
@@ -64,7 +83,7 @@ args="$test_root/args.$((count + 1))"
 for arg in "$@"; do printf '%s\n' "$arg" >> "$args"; done
 "$REAL_WHISPER" "$@" >> "$log_file" 2>&1
 MOCK
-    chmod +x "$test_root/bin/whisper-cli"
+    chmod +x "$whisper_cli"
 }
 # Explicit per-invocation logging wrapper; invocation evidence is stored under test_root.
 run_transcription() {
@@ -158,13 +177,15 @@ case $criterion in
         [[ $(tail -n 1 "$EVENTS") == 'wtype -k Return' ]] || fail 'Return not after text'
         ;;
     R3)
-        cat > "$test_root/bin/whisper-cli" <<'MOCK'
+        whisper_cli=$(whisper_cli_path)
+        mkdir -p "${whisper_cli%/*}"
+        cat > "$whisper_cli" <<'MOCK'
 #!/bin/bash
 printf 'whisper\n' >> "$EVENTS"
 while (($#)); do if [[ $1 == -of ]]; then output=$2; shift; fi; shift; done
 printf '%s\n' "$MOCK_TEXT" > "$output.txt"
 MOCK
-        chmod +x "$test_root/bin/whisper-cli"
+        chmod +x "$whisper_cli"
         SUBMIT=true; export MOCK_TEXT=$'áéíóú ñ — texto\nsegundo   '
         printf '\0' > "$runtime/take.wav"
         run_transcription 300 || fail 'multi-segment transcription failed'
