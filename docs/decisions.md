@@ -1,6 +1,6 @@
 # Decisiones
 
-Estado: propuesta de diseño. Sin código implementado.
+Estado: fase 1 implementada. TK01 · Dictado local, fase 1 y TK02 · Dictado sin texto fantasma y con espacio final están cerradas y registradas en Git.
 
 ## Requisito
 
@@ -12,9 +12,9 @@ Lo que el proyecto tiene que resolver:
 | El texto transcrito queda escrito en la ventana del harness | Es donde se usa. |
 | El envío puede ser automático o manual | Según se quiera revisar antes de enviar. |
 
-## Propuesto
+## Diseño implementado
 
-Cómo resolverlo. Falta confirmación:
+Así se resolvió en la fase 1:
 
 | Decisión | Motivo |
 |---|---|
@@ -27,12 +27,12 @@ Cómo resolverlo. Falta confirmación:
 | Respaldo en el portapapeles si falla la escritura | El dictado no se pierde. Opcional: depende de `wl-copy`. |
 | Avisos con `notify-send` | Saber cuándo graba sin mirar otra parte. Opcional. |
 
-## Abierto
+## Decisiones de uso y próximo paso
 
-1. Modo del atajo: mantener pulsado o pulsar dos veces. Propuesto: mantener pulsado.
-2. Tecla por defecto.
-3. Idioma fijo en español o detección automática entre español e inglés.
-4. Avisos de notificación desde la primera versión o después.
+1. El atajo admite mantener pulsado o pulsar dos veces. El modo se elige en sway.
+2. La tecla se elige en sway; F7 es un ejemplo, no un valor por defecto de `dictate`.
+3. El español es el idioma por defecto (`LANGUAGE=es`); `LANGUAGE=auto` activa la detección automática.
+4. Los avisos están activados por defecto (`NOTIFY=true`) y se pueden desactivar.
 5. Cuándo pasar a la fase 2, con `whisper-server` residente.
 
 ## Alternativas evaluadas

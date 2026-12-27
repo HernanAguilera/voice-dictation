@@ -1,6 +1,6 @@
 # Arquitectura
 
-Estado: propuesta de diseño. Sin código implementado.
+Estado: fase 1 implementada. TK01 · Dictado local, fase 1 y TK02 · Dictado sin texto fantasma y con espacio final están cerradas y registradas en Git.
 
 ## Objetivo y alcance
 
@@ -72,11 +72,12 @@ El texto va a la ventana que tenga el foco al terminar la transcripción, no a l
 - Hablar antes de que la grabación arranque corta las primeras palabras.
 - Según las notas de versión de Voxtype 1.3.2, `wtype` manda su primera tecla de una forma que las aplicaciones de XWayland y Electron leen como Escape. No está comprobado en este proyecto.
 
-## Qué falta comprobar al implementar
+## Comprobaciones del diseño
+
+La prueba real V2 de [TK01 · Dictado local, fase 1](tasks/TK01-dictado-local-fase-1.md) confirmó que `pw-record` deja un WAV válido al detenerse con una señal, antes de transcribir.
 
 Sin verificar:
 
-- Que `pw-record` deje un WAV válido al detenerse con una señal.
 - Que `wtype` escriba sin perder caracteres en Alacritty con OpenCode, Claude Code y Pi, y con qué valor de `TYPE_DELAY_MS`.
 - La demora real de la fase 1 con el modelo `large-v3-turbo-q5_0`.
 - Los formatos de respuesta de `whisper-server`.

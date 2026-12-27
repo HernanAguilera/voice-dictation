@@ -1,6 +1,6 @@
 # Configuración
 
-Estado: propuesta de diseño. Sin código implementado.
+Estado: fase 1 implementada. TK01 · Dictado local, fase 1 y TK02 · Dictado sin texto fantasma y con espacio final están cerradas y registradas en Git.
 
 ## El archivo
 

@@ -3,7 +3,7 @@
 ## Sprint 1 · Dictado local funcional, fase 1
 
 1. Objetivo: disponer del flujo local completo del diseño aprobado, con un `whisper-cli` por dictado.
-2. Estado: TK01 · Dictado local, fase 1, cerrada con las verificaciones V1–V10 aprobadas. TK02 · Dictado sin texto fantasma y con espacio final, cerrada funcional y documentalmente; commit pendiente.
+2. Estado: TK01 · Dictado local, fase 1, cerrada con las verificaciones V1–V10 aprobadas. TK02 · Dictado sin texto fantasma y con espacio final, cerrada funcional y documentalmente, ambas registradas en Git.
 3. Capacidad de referencia: 20 puntos. Total asignado: **13 puntos**, estimación especulativa: TK01, 8, sin ancla histórica; TK02, 5, sin ancla comparable.
 4. Orden: TK01 primero; TK02 modifica su ejecutable `dictate` y no tiene otras dependencias.
 
@@ -12,7 +12,7 @@
 
 ## Próximo paso
 
-1. Hacer el commit de TK02. El arreglo previo de F7 sigue sin commit y es independiente; no se incluye ni se autoriza con este paso.
+1. Ninguno pendiente: TK02 · Dictado sin texto fantasma y con espacio final quedó registrado en `b20a5a4`; el arreglo de grabación colgada quedó registrado en `455b4c9`.
 
 ## Fuera de este sprint
 
